@@ -14,6 +14,7 @@ export const surabayaNodes: WasteNode[] = [
   node({ id: 'alley-galang-01', name: 'Gang Sempit Gebang', type: 'NARROW_ALLEY', district: 'Gebang', lat: -7.2809, lng: 112.8015, capacityKg: 0, currentLoadKg: 0, fillPercentage: 0, dominantWaste: 'MIXED_RESIDUAL', alleyRadiusMeter: 150 }),
   node({ id: 'buyer-sier', name: 'PT Daur Ulang Plastik SIER', type: 'INDUSTRY_BUYER', district: 'Rungkut SIER', lat: -7.3242, lng: 112.7705, capacityKg: 0, currentLoadKg: 0, fillPercentage: 0, dominantWaste: 'PLASTIC_PET' }),
   node({ id: 'buyer-rungkut', name: 'UMKM Kerajinan Kardus Rungkut', type: 'INDUSTRY_BUYER', district: 'Rungkut SIER', lat: -7.3154, lng: 112.7813, capacityKg: 0, currentLoadKg: 0, fillPercentage: 0, dominantWaste: 'CARDBOARD' }),
+  node({ id: 'buyer-wonorejo', name: 'Budidaya Maggot BSF Wonorejo', type: 'INDUSTRY_BUYER', district: 'Rungkut SIER', lat: -7.3298, lng: 112.8012, capacityKg: 0, currentLoadKg: 0, fillPercentage: 0, dominantWaste: 'ORGANIC' }),
   node({ id: 'tpa-benowo', name: 'TPA Benowo', type: 'TPA_BENOWO', district: 'Benowo', lat: -7.2134, lng: 112.6345, capacityKg: 0, currentLoadKg: 0, fillPercentage: 0, dominantWaste: 'MIXED_RESIDUAL' }),
 ];
 

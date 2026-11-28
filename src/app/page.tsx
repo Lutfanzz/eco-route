@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import RouteControlPanel from '@/components/map/RouteControlPanel';
 import CarbonDashboard from '@/components/carbon/CarbonDashboard';
+import CameraScanModal from '@/components/camera/CameraScanModal';
+import MarketplacePanel from '@/components/marketplace/MarketplacePanel';
 import { useEcoStore } from '@/store/useEcoStore';
 import { applyCityScale } from '@/lib/carbonEngine';
 
@@ -74,67 +76,18 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['id'];
 
-function MarketplacePlaceholder() {
-  return (
-    <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#d6ddd8] bg-white p-8 text-center min-h-[280px]">
-      <ShoppingBag className="h-12 w-12 text-amber-400 mb-3" />
-      <h3 className="text-base font-bold text-slate-800">
-        Marketplace Sirkular (Segera Hadir)
-      </h3>
-      <p className="text-sm text-slate-500 mt-1 max-w-sm">
-        Komponen MarketplacePanel dari Fakhri akan menampilkan daftar limbah terpilah, rekomendasi jarak Haversine, dan tombol Take Limbah.
-      </p>
-    </div>
-  );
+function MarketplacePanelWrapper() {
+  return <MarketplacePanel />;
 }
 
-function CameraModalPlaceholder({
+function CameraModalWrapper({
   isOpen,
   onClose,
 }: {
   isOpen: boolean;
   onClose: () => void;
 }) {
-  if (!isOpen) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl border border-[#d6ddd8]">
-        <div className="flex items-center gap-2.5 mb-3">
-          <div className="bg-emerald-50 rounded-lg p-2">
-            <Camera className="h-5 w-5 text-[#15803d]" />
-          </div>
-          <h3 className="text-lg font-bold text-slate-900">
-            Scan Kamera Tong (AI)
-          </h3>
-        </div>
-        <p className="text-sm text-slate-600 mb-4">
-          Komponen CameraScanModal dari Fakhri akan menampilkan pilihan tong target, upload foto, dan 4 foto sampel bawaan untuk deteksi Gemini Vision.
-        </p>
-        <div className="grid grid-cols-2 gap-2 mb-4">
-          {[
-            'sample-mixed-full.jpg',
-            'sample-pet-clean.jpg',
-            'sample-cardboard.jpg',
-            'sample-organic.jpg',
-          ].map((name) => (
-            <div
-              key={name}
-              className="bg-slate-50 rounded-lg p-3 text-center text-xs text-slate-500 border border-dashed border-[#d6ddd8]"
-            >
-              {name}
-            </div>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-sm font-semibold text-slate-800 transition-colors"
-        >
-          Tutup
-        </button>
-      </div>
-    </div>
-  );
+  return <CameraScanModal isOpen={isOpen} onClose={onClose} />;
 }
 
 export default function HomePage() {
@@ -436,7 +389,7 @@ export default function HomePage() {
                   </>
                 )}
 
-                {activeTab === 'marketplace' && <MarketplacePlaceholder />}
+                {activeTab === 'marketplace' && <MarketplacePanelWrapper />}
 
                 {activeTab === 'carbon' && <CarbonDashboard />}
               </div>
@@ -454,7 +407,7 @@ export default function HomePage() {
         </footer>
       </div>
 
-      <CameraModalPlaceholder
+      <CameraModalWrapper
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
       />
