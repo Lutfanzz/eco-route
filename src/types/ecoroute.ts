@@ -63,6 +63,22 @@ export interface DetectionResult {
   aiNote: string;
 }
 
+export type DetectionJobStatus = 'PROCESSING' | 'DONE' | 'ERROR';
+
+export interface DetectionJob {
+  id: string;
+  nodeId: string;
+  nodeName: string;
+  imageLabel: string;
+  previewSrc: string;
+  status: DetectionJobStatus;
+  result?: DetectionResult;
+  error?: string;
+  applied: boolean;
+  autoApply: boolean;
+  createdAt: number;
+}
+
 export interface CarbonSummary {
   regularTruckEmissionKg: number;
   optimizedTruckEmissionKg: number;
