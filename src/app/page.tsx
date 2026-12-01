@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Leaf,
@@ -15,6 +15,11 @@ import {
   Shield,
   ToggleLeft,
   ToggleRight,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+  X,
+  Plus,
 } from 'lucide-react';
 import RouteControlPanel from '@/components/map/RouteControlPanel';
 import CarbonDashboard from '@/components/carbon/CarbonDashboard';
@@ -101,6 +106,22 @@ export default function HomePage() {
   const carbonSummary = useEcoStore((state) => state.carbonSummary);
   const isCityScaleMode = useEcoStore((state) => state.isCityScaleMode);
   const toggleCityScaleMode = useEcoStore((state) => state.toggleCityScaleMode);
+  const supabaseStatus = useEcoStore((state) => state.supabaseStatus);
+  const hydrateFromSupabase = useEcoStore((state) => state.hydrateFromSupabase);
+  const detectionJobs = useEcoStore((state) => state.detectionJobs);
+
+  useEffect(() => {
+    void hydrateFromSupabase();
+  }, [hydrateFromSupabase]);
+  const retryDetectionJob = useEcoStore((state) => state.retryDetectionJob);
+  const applyDetectionJob = useEcoStore((state) => state.applyDetectionJob);
+  const clearCompletedDetectionJobs = useEcoStore((state) => state.clearCompletedDetectionJobs);
+  const [isDockCollapsed, setIsDockCollapsed] = useState(false);
+
+  const processingJobsCount = detectionJobs.filter((j) => j.status === 'PROCESSING').length;
+  const readyToApplyCount = detectionJobs.filter(
+    (j) => j.status === 'DONE' && !j.applied
+  ).length;
 
   const stats = useMemo(() => {
     const centralBins = nodes.filter((n) => n.type === 'CENTRAL_BIN');
@@ -342,9 +363,23 @@ export default function HomePage() {
                   onClick={() => setIsCameraOpen(true)}
                   className="mb-1.5 inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#15803d] hover:bg-[#166534] px-3 py-2 text-xs font-semibold text-white shadow-sm transition-colors"
                 >
-                  <Camera className="h-3.5 w-3.5" />
+                  {processingJobsCount > 0 ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Camera className="h-3.5 w-3.5" />
+                  )}
                   <span className="hidden sm:inline">Scan Kamera Tong (AI)</span>
                   <span className="sm:hidden">Scan</span>
+                  {processingJobsCount > 0 && (
+                    <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold">
+                      {processingJobsCount}
+                    </span>
+                  )}
+                  {processingJobsCount === 0 && readyToApplyCount > 0 && (
+                    <span className="rounded-full bg-amber-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-900">
+                      {readyToApplyCount}
+                    </span>
+                  )}
                 </button>
               </div>
 
@@ -402,7 +437,16 @@ export default function HomePage() {
             <span>
               EcoRoute SBY · Area Pilot Koridor Keputih, Sukolilo, Rungkut SIER hingga TPA Benowo
             </span>
-            <span>Data peta OpenStreetMap · Perutean OSRM API</span>
+            <span>
+              Data peta OpenStreetMap · Perutean OSRM API ·{' '}
+              {supabaseStatus === 'connected'
+                ? 'DB: Supabase Terhubung'
+                : supabaseStatus === 'loading'
+                  ? 'DB: Menghubungkan Supabase...'
+                  : supabaseStatus === 'error'
+                    ? 'DB: Supabase Error (Fallback Lokal)'
+                    : 'DB: Lokal (In-Memory)'}
+            </span>
           </div>
         </footer>
       </div>
@@ -411,6 +455,111 @@ export default function HomePage() {
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
       />
+
+      {!isCameraOpen && detectionJobs.length > 0 && (
+        <aside
+          aria-label="Status deteksi AI di background"
+          className="fixed bottom-4 right-4 z-40 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-[#d6ddd8] bg-white shadow-xl"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5">
+            <button
+              type="button"
+              onClick={() => setIsDockCollapsed((v) => !v)}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+            >
+              {processingJobsCount > 0 ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#0f766e]" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803d]" />
+              )}
+              <span className="truncate text-xs font-bold text-slate-900">
+                {processingJobsCount > 0
+                  ? `${processingJobsCount} gambar diproses AI...`
+                  : `${detectionJobs.length} hasil deteksi AI`}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setIsCameraOpen(true)}
+                className="inline-flex items-center gap-1 rounded-md bg-[#f0fdfa] px-2 py-1 text-[11px] font-semibold text-[#0f766e] hover:bg-emerald-100"
+              >
+                <Plus className="h-3 w-3" />
+                Tambah
+              </button>
+              {processingJobsCount === 0 && (
+                <button
+                  type="button"
+                  onClick={clearCompletedDetectionJobs}
+                  aria-label="Bersihkan daftar deteksi background"
+                  className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!isDockCollapsed && (
+            <ul className="max-h-56 divide-y divide-slate-100 overflow-y-auto px-3.5 py-1.5">
+              {detectionJobs.map((job) => (
+                <li key={job.id} className="flex items-center gap-2.5 py-2 text-xs">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={job.previewSrc}
+                    alt={job.imageLabel}
+                    className="h-9 w-9 shrink-0 rounded-md border border-slate-200 object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-slate-800">{job.nodeName}</p>
+                    {job.status === 'PROCESSING' && (
+                      <p className="truncate text-[11px] text-[#0f766e]">Menganalisis {job.imageLabel}...</p>
+                    )}
+                    {job.status === 'DONE' && job.result && (
+                      <p className="truncate text-[11px] text-slate-600">
+                        {job.result.wasteCategory} ({job.result.fillPercentage}%) ·{' '}
+                        <span className="font-semibold">
+                          {job.result.decision === 'LAYAK_MARKETPLACE' ? 'Marketplace' : 'TPA'}
+                        </span>
+                      </p>
+                    )}
+                    {job.status === 'ERROR' && (
+                      <p className="inline-flex items-center gap-1 truncate text-[11px] text-red-600">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        Gagal diproses
+                      </p>
+                    )}
+                  </div>
+                  {job.status === 'ERROR' && (
+                    <button
+                      type="button"
+                      onClick={() => retryDetectionJob(job.id)}
+                      className="shrink-0 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                    >
+                      Coba Lagi
+                    </button>
+                  )}
+                  {job.status === 'DONE' && !job.applied && (
+                    <button
+                      type="button"
+                      onClick={() => applyDetectionJob(job.id)}
+                      className="shrink-0 rounded-md bg-[#15803d] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#166534]"
+                    >
+                      Terapkan
+                    </button>
+                  )}
+                  {job.status === 'DONE' && job.applied && (
+                    <span className="shrink-0 text-[10px] font-semibold text-emerald-700">
+                      Diterapkan
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+      )}
     </>
   );
 }

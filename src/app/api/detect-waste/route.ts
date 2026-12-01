@@ -6,7 +6,21 @@ import type { DetectionResult, WasteCategory } from '@/types/ecoroute';
 
 export const runtime = 'nodejs';
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL_CANDIDATES = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3.7-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash',
+];
+const GEMINI_MODELS = process.env.GEMINI_MODEL?.trim()
+  ? [process.env.GEMINI_MODEL.trim(), ...DEFAULT_MODEL_CANDIDATES.filter((m) => m !== process.env.GEMINI_MODEL?.trim())]
+  : DEFAULT_MODEL_CANDIDATES;
+const PER_MODEL_TIMEOUT_MS = 12000;
+const RETRY_DELAY_MS = 1200;
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const DEFAULT_BIN_CAPACITY_KG = 500;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const SAMPLES_DIR = path.resolve(process.cwd(), 'public', 'samples');
@@ -320,41 +334,80 @@ export async function POST(request: Request) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { text: buildVisionPrompt(payload.capacityKg, payload.nodeName) },
+    let lastError: unknown = null;
+    const attempts = [...GEMINI_MODELS, ...GEMINI_MODELS.slice(0, 2)];
+
+    for (let idx = 0; idx < attempts.length; idx += 1) {
+      const model = attempts[idx];
+      if (idx === GEMINI_MODELS.length) {
+        await delay(RETRY_DELAY_MS);
+      }
+
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: [
             {
-              inlineData: {
-                mimeType: payload.mimeType,
-                data: payload.base64Data,
-              },
+              role: 'user',
+              parts: [
+                { text: buildVisionPrompt(payload.capacityKg, payload.nodeName) },
+                {
+                  inlineData: {
+                    mimeType: payload.mimeType,
+                    data: payload.base64Data,
+                  },
+                },
+              ],
             },
           ],
-        },
-      ],
-      config: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-        responseSchema: DETECTION_RESPONSE_SCHEMA,
-      },
-    });
+          config: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+            responseSchema: DETECTION_RESPONSE_SCHEMA,
+            abortSignal: AbortSignal.timeout(PER_MODEL_TIMEOUT_MS),
+          },
+        });
 
-    const responseText = response.text?.trim();
-    if (!responseText) {
+        const responseText = response.text?.trim();
+        if (!responseText) {
+          lastError = new Error(`Model ${model} tidak mengembalikan output JSON.`);
+          continue;
+        }
+
+        const parsed = JSON.parse(responseText) as Partial<DetectionResult>;
+        const result = normalizeDetectionResult(parsed, payload.capacityKg);
+
+        return NextResponse.json(result, { status: 200 });
+      } catch (err) {
+        lastError = err;
+        const message = err instanceof Error ? err.message : String(err);
+        const isRetriable = /404|429|503|NOT_FOUND|UNAVAILABLE|RESOURCE_EXHAUSTED|TimeoutError|AbortError|aborted/i.test(
+          message
+        );
+        if (!isRetriable) {
+          throw err;
+        }
+      }
+    }
+
+    const rawMessage = lastError instanceof Error ? lastError.message : '';
+    const isOverloaded = /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand/i.test(rawMessage);
+    if (isOverloaded) {
       return NextResponse.json(
-        { error: 'Model Gemini Vision tidak mengembalikan output JSON.' },
-        { status: 502 }
+        {
+          error:
+            'Server Gemini Vision sedang mengalami lonjakan trafik sementara (503). Klik "Coba Lagi" beberapa detik lagi.',
+        },
+        { status: 503 }
       );
     }
 
-    const parsed = JSON.parse(responseText) as Partial<DetectionResult>;
-    const result = normalizeDetectionResult(parsed, payload.capacityKg);
-
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(
+      {
+        error: `Gagal menganalisis foto sampah dengan Gemini Vision: ${rawMessage || 'Semua model tidak merespons.'}`,
+      },
+      { status: 502 }
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Terjadi kesalahan pada Gemini Vision API.';
     return NextResponse.json(
