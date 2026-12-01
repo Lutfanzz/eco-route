@@ -5,3 +5,7 @@ out/
 .env*
 !.env.example
 npm-debug.log*
+<<<<<<< HEAD
+
+=======
+>>>>>>> b8802375911f7f082f260d84363eaca1b6d418cf
