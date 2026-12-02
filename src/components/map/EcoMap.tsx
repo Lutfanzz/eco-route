@@ -84,7 +84,11 @@ function MapClickHandler({ isAddMode, onPlaceBin }: MapClickHandlerProps) {
   return null;
 }
 
-export default function EcoMap() {
+interface EcoMapProps {
+  allowAddBin?: boolean;
+}
+
+export default function EcoMap({ allowAddBin = true }: EcoMapProps) {
   const nodes = useEcoStore((state) => state.nodes);
   const disruptions = useEcoStore((state) => state.disruptions);
   const regularRoute = useEcoStore((state) => state.regularRoute);
@@ -128,7 +132,7 @@ export default function EcoMap() {
     <section
       aria-label="Peta Infrastruktur dan Eco-Routing Surabaya"
       className={`map-shell flex flex-col overflow-hidden rounded-xl border border-[#d6ddd8] bg-white ${
-        isAddMode ? 'is-adding-bin' : ''
+        allowAddBin && isAddMode ? 'is-adding-bin' : ''
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e6e2] px-4 py-3 sm:px-5">
@@ -141,32 +145,34 @@ export default function EcoMap() {
           </p>
         </div>
 
-        <button
-          type="button"
-          aria-pressed={isAddMode}
-          onClick={() => {
-            setIsAddMode((prev) => !prev);
-            setLastAddedMessage(null);
-          }}
-          className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-            isAddMode
-              ? 'border-[#0f766e] bg-[#0f766e] text-white hover:bg-[#115e59]'
-              : 'border-[#0f766e] bg-white text-[#0f766e] hover:bg-[#f0fdfa]'
-          }`}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            className="h-4 w-4 shrink-0"
+        {allowAddBin && (
+          <button
+            type="button"
+            aria-pressed={isAddMode}
+            onClick={() => {
+              setIsAddMode((prev) => !prev);
+              setLastAddedMessage(null);
+            }}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+              isAddMode
+                ? 'border-[#0f766e] bg-[#0f766e] text-white hover:bg-[#115e59]'
+                : 'border-[#0f766e] bg-white text-[#0f766e] hover:bg-[#f0fdfa]'
+            }`}
           >
-            <path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z" />
-          </svg>
-          <span>{isAddMode ? 'Mode Klik Peta Aktif' : 'Klik Peta: Tambah Central Tong'}</span>
-        </button>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              className="h-4 w-4 shrink-0"
+            >
+              <path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z" />
+            </svg>
+            <span>{isAddMode ? 'Mode Klik Peta Aktif' : 'Klik Peta: Tambah Central Tong'}</span>
+          </button>
+        )}
       </div>
 
-      {isAddMode && (
+      {allowAddBin && isAddMode && (
         <div
           role="status"
           aria-live="polite"
@@ -217,7 +223,7 @@ export default function EcoMap() {
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <MapClickHandler isAddMode={isAddMode} onPlaceBin={handlePlaceBin} />
+          <MapClickHandler isAddMode={allowAddBin && isAddMode} onPlaceBin={handlePlaceBin} />
 
           {regularRoute && regularRoute.coordinates.length > 1 && (
             <Polyline

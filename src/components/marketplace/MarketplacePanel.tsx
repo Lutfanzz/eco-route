@@ -292,6 +292,7 @@ interface ItemCardProps {
   onTake: () => void;
   activeBuyer: WasteNode | null;
   isTaking: boolean;
+  allowSelect: boolean;
 }
 
 function ItemCard({
@@ -301,6 +302,7 @@ function ItemCard({
   onTake,
   activeBuyer,
   isTaking,
+  allowSelect,
 }: ItemCardProps) {
   const isTaken = item.status === 'TAKEN';
   const co2Preview = (item.weightKg * WASTE_AVOIDANCE_FACTOR).toFixed(1);
@@ -335,7 +337,7 @@ function ItemCard({
         </div>
 
         {/* Select checkbox for consolidation */}
-        {!isTaken && (
+        {!isTaken && allowSelect && (
           <input
             type="checkbox"
             aria-label={`Pilih ${item.title} untuk konsolidasi`}
@@ -408,14 +410,25 @@ function ItemCard({
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export default function MarketplacePanel() {
+interface MarketplacePanelProps {
+  lockedBuyerId?: string;
+  mode?: 'command' | 'field' | 'buyer';
+}
+
+export default function MarketplacePanel({
+  lockedBuyerId,
+  mode = 'command',
+}: MarketplacePanelProps) {
   const nodes = useEcoStore((s) => s.nodes);
   const marketplaceItems = useEcoStore((s) => s.marketplaceItems);
   const carbonSummary = useEcoStore((s) => s.carbonSummary);
   const addMarketplaceListing = useEcoStore((s) => s.addMarketplaceListing);
   const takeMarketplaceItem = useEcoStore((s) => s.takeMarketplaceItem);
 
-  const [activeBuyerId, setActiveBuyerId] = useState('');
+  const [selectedBuyerId, setSelectedBuyerId] = useState('');
+  const activeBuyerId =
+    mode === 'field' ? '' : lockedBuyerId ?? selectedBuyerId;
+  const setActiveBuyerId = setSelectedBuyerId;
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [takingIds, setTakingIds] = useState<Set<string>>(new Set());
   const [showAddForm, setShowAddForm] = useState(false);
@@ -545,22 +558,24 @@ export default function MarketplacePanel() {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAddForm((v) => !v)}
-          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-            showAddForm
-              ? 'border-[#0f766e] bg-emerald-50 text-[#0f766e]'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-          }`}
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">Posting Limbah</span>
-        </button>
+        {mode !== 'buyer' && (
+          <button
+            type="button"
+            onClick={() => setShowAddForm((v) => !v)}
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              showAddForm
+                ? 'border-[#0f766e] bg-emerald-50 text-[#0f766e]'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+            }`}
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Posting Limbah</span>
+          </button>
+        )}
       </div>
 
       {/* Add listing form (toggled) */}
-      {showAddForm && (
+      {mode !== 'buyer' && showAddForm && (
         <AddListingForm
           sourceNodes={sourceNodes}
           onAdd={() => setShowAddForm(false)}
@@ -594,51 +609,74 @@ export default function MarketplacePanel() {
         </div>
       )}
 
-      {/* ── Buyer dropdown selector ─────────────────────────────────────────── */}
-      <div>
-        <label
-          htmlFor="marketplace-buyer-select"
-          className="mb-1 block text-xs font-semibold text-slate-700"
-        >
-          Profil Pembeli Aktif
-          {!activeBuyer && availableCount > 0 && (
-            <span className="ml-1.5 font-normal text-amber-600">
-              (pilih untuk lihat rekomendasi & Take Limbah)
-            </span>
-          )}
-        </label>
-        <select
-          id="marketplace-buyer-select"
-          value={activeBuyerId}
-          onChange={(e) => {
-            setActiveBuyerId(e.target.value);
-            setSelectedItemIds(new Set());
-          }}
-          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0f766e] focus:outline-none focus:ring-2 focus:ring-[#0f766e]/30"
-        >
-          <option value="">-- Pilih pembeli industri / UMKM --</option>
-          {industryBuyers.map((buyer) => (
-            <option key={buyer.id} value={buyer.id}>
-              {buyer.name} · {buyer.district}
-            </option>
-          ))}
-        </select>
-
-        {/* Buyer info pill */}
-        {activeBuyer && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px]">
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
-              Preferensi:{' '}
-              <strong className="text-slate-800">
-                {CATEGORY_LABELS[activeBuyer.dominantWaste]}
-              </strong>
-            </span>
-            <span className="text-slate-400">
-              Daftar diurutkan: skor kecocokan ⭐ + jarak terdekat 📍
+      {/* ── Buyer identity / selector ─────────────────────────────────────────── */}
+      {mode === 'buyer' && activeBuyer && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                Akun Pembeli Terverifikasi
+              </p>
+              <p className="text-xs font-bold text-slate-900 mt-0.5">
+                {activeBuyer.name} · {activeBuyer.district}
+              </p>
+            </div>
+            <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-amber-900 ring-1 ring-amber-200">
+              Preferensi: {CATEGORY_LABELS[activeBuyer.dominantWaste]}
             </span>
           </div>
-        )}
-      </div>
+          <p className="mt-1 text-[10px] text-amber-900/80">
+            Daftar diurutkan otomatis berdasarkan skor kecocokan AI ⭐ &amp; jarak terdekat 📍 ke lokasi Anda.
+          </p>
+        </div>
+      )}
+
+      {mode === 'command' && !lockedBuyerId && (
+        <div>
+          <label
+            htmlFor="marketplace-buyer-select"
+            className="mb-1 block text-xs font-semibold text-slate-700"
+          >
+            Profil Pembeli Aktif
+            {!activeBuyer && availableCount > 0 && (
+              <span className="ml-1.5 font-normal text-amber-600">
+                (pilih untuk lihat rekomendasi &amp; Take Limbah)
+              </span>
+            )}
+          </label>
+          <select
+            id="marketplace-buyer-select"
+            value={activeBuyerId}
+            onChange={(e) => {
+              setActiveBuyerId(e.target.value);
+              setSelectedItemIds(new Set());
+            }}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0f766e] focus:outline-none focus:ring-2 focus:ring-[#0f766e]/30"
+          >
+            <option value="">-- Pilih pembeli industri / UMKM --</option>
+            {industryBuyers.map((buyer) => (
+              <option key={buyer.id} value={buyer.id}>
+                {buyer.name} · {buyer.district}
+              </option>
+            ))}
+          </select>
+
+          {/* Buyer info pill */}
+          {activeBuyer && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px]">
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
+                Preferensi:{' '}
+                <strong className="text-slate-800">
+                  {CATEGORY_LABELS[activeBuyer.dominantWaste]}
+                </strong>
+              </span>
+              <span className="text-slate-400">
+                Daftar diurutkan: skor kecocokan ⭐ + jarak terdekat 📍
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── Consolidation bar ───────────────────────────────────────────────── */}
       {selectedItems.length > 1 && (
@@ -730,7 +768,9 @@ export default function MarketplacePanel() {
               : 'Belum ada data limbah.'}
           </p>
           <p className="mt-1 text-[10px] text-slate-400">
-            Scan tong dengan kamera AI atau klik "Posting Limbah".
+            {mode === 'buyer'
+              ? 'Menunggu pasokan limbah terpilah dari petugas lapangan.'
+              : 'Scan tong dengan kamera AI atau klik "Posting Limbah".'}
           </p>
         </div>
       ) : (
@@ -748,14 +788,15 @@ export default function MarketplacePanel() {
                 onTake={() => void handleTake(item.id)}
                 activeBuyer={activeBuyer}
                 isTaking={takingIds.has(item.id)}
+                allowSelect={mode !== 'field'}
               />
             </li>
           ))}
         </ul>
       )}
 
-      {/* Guidance tip when no buyer selected */}
-      {!activeBuyer && availableCount > 0 && (
+      {/* Guidance tip when no buyer selected (Command Center mode only) */}
+      {mode === 'command' && !activeBuyer && availableCount > 0 && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] text-amber-700">
           💡 Pilih profil pembeli di atas untuk melihat rekomendasi jarak &amp;
           skor kecocokan AI, lalu klik{' '}

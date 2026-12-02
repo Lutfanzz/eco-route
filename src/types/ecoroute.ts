@@ -1,6 +1,22 @@
 export type NodeType = 'CENTRAL_BIN' | 'NARROW_ALLEY' | 'TPS' | 'INDUSTRY_BUYER' | 'TPA_BENOWO';
 export type WasteCategory = 'ORGANIC' | 'PLASTIC_PET' | 'CARDBOARD' | 'MIXED_RESIDUAL';
 export type BinStatus = 'GREEN' | 'YELLOW' | 'RED';
+export type UserRoleId = 'command' | 'petugas' | 'driver' | 'industri' | 'auditor';
+export type DriverProfileId = 'gerobak-gang' | 'truk-timur' | 'truk-selatan';
+
+export interface DemoAccount {
+  id: string;
+  email: string;
+  password: string;
+  name: string;
+  role: UserRoleId;
+  roleLabel: string;
+  orgLabel: string;
+  unitLabel: string;
+  assignedDistricts?: string[];
+  driverProfile?: DriverProfileId;
+  buyerId?: string;
+}
 
 export interface WasteNode {
   id: string;

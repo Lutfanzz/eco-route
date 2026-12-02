@@ -73,6 +73,7 @@ interface DraftPhoto {
 interface CameraScanModalProps {
   isOpen: boolean;
   onClose: () => void;
+  allowedDistricts?: string[];
 }
 
 // ─── Helper: status badge colour ─────────────────────────────────────────────
@@ -230,7 +231,11 @@ function DetectionJobCard({
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export default function CameraScanModal({ isOpen, onClose }: CameraScanModalProps) {
+export default function CameraScanModal({
+  isOpen,
+  onClose,
+  allowedDistricts,
+}: CameraScanModalProps) {
   const nodes = useEcoStore((s) => s.nodes);
   const detectionJobs = useEcoStore((s) => s.detectionJobs);
   const startDetectionJob = useEcoStore((s) => s.startDetectionJob);
@@ -254,10 +259,14 @@ export default function CameraScanModal({ isOpen, onClose }: CameraScanModalProp
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  // Only collection points (tong & TPS) can be scanned
-  const targetNodes = nodes.filter(
+  // Only collection points (tong & TPS) can be scanned (scoped by officer's corridor if provided)
+  const allCollectionNodes = nodes.filter(
     (n) => n.type === 'CENTRAL_BIN' || n.type === 'TPS'
   );
+  const targetNodes =
+    allowedDistricts && allowedDistricts.length > 0
+      ? allCollectionNodes.filter((n) => allowedDistricts.includes(n.district))
+      : allCollectionNodes;
   const selectedNode = targetNodes.find((n) => n.id === selectedNodeId) ?? null;
 
   // ── Camera stream lifecycle ─────────────────────────────────────────────────

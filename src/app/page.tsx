@@ -20,8 +20,6 @@ import {
   AlertTriangle,
   X,
   Plus,
-  Menu,
-  Check,
   Sparkles,
   MapPin,
   FileCheck2,
@@ -31,11 +29,15 @@ import {
   Clock,
   Fuel,
   ArrowRight,
+  LogOut,
+  User,
 } from 'lucide-react';
+import LoginPage from '@/components/auth/LoginPage';
 import RouteControlPanel from '@/components/map/RouteControlPanel';
 import CarbonDashboard from '@/components/carbon/CarbonDashboard';
 import CameraScanModal from '@/components/camera/CameraScanModal';
 import MarketplacePanel from '@/components/marketplace/MarketplacePanel';
+import { findDummyAccountById } from '@/data/dummyAccounts';
 import { useEcoStore } from '@/store/useEcoStore';
 import {
   applyCityScale,
@@ -51,7 +53,14 @@ import {
   haversineDistanceKm,
   optimizeTruckRoute,
 } from '@/lib/routing';
-import type { RoadDisruption, RouteMetrics, WasteNode } from '@/types/ecoroute';
+import type {
+  DemoAccount,
+  DriverProfileId,
+  RoadDisruption,
+  RouteMetrics,
+  UserRoleId,
+  WasteNode,
+} from '@/types/ecoroute';
 
 const DISRUPTION_PRESETS = [
   {
@@ -104,12 +113,12 @@ const LEGEND_ITEMS = [
   { label: 'TPA Benowo', swatchClass: 'rounded bg-[#1e293b]' },
 ] as const;
 
-type RoleId = 'command' | 'petugas' | 'driver' | 'industri' | 'auditor';
-type DriverProfileId = 'gerobak-gang' | 'truk-timur' | 'truk-selatan';
+const AUTH_STORAGE_KEY = 'ecoroute_auth_user_id';
+
 type CommandTabId = 'routing' | 'marketplace' | 'carbon';
 
 interface RoleConfig {
-  id: RoleId;
+  id: UserRoleId;
   label: string;
   orgLabel: string;
   headerTitle: string;
@@ -135,7 +144,7 @@ const ROLES: RoleConfig[] = [
     label: 'Petugas Lapangan',
     orgLabel: 'Petugas Central Tong / TPS 3R / Bank Sampah',
     headerTitle: 'EcoRoute Field — Petugas Lapangan & TPS 3R',
-    headerSubtitle: 'Koridor Keputih–Gebang · Scan Isi Tong via AI & Pantau Kapasitas Lapangan',
+    headerSubtitle: 'Scan Isi Tong via AI & Pantau Kapasitas Lapangan',
     headerBgStyle: 'bg-[#0f766e]',
     icon: HardHat,
     accentBgClass: 'bg-[#0f766e] text-white',
@@ -179,13 +188,16 @@ const COMMAND_TABS: { id: CommandTabId; label: string; icon: typeof Route }[] = 
 ];
 
 export default function HomePage() {
-  const [activeRole, setActiveRole] = useState<RoleId>('command');
-  const [driverProfile, setDriverProfile] = useState<DriverProfileId>('gerobak-gang');
+  const [currentUser, setCurrentUser] = useState<DemoAccount | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [commandTab, setCommandTab] = useState<CommandTabId>('routing');
-  const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isDockCollapsed, setIsDockCollapsed] = useState(false);
-  const roleMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+
+  const activeRole: UserRoleId = currentUser?.role ?? 'command';
+  const driverProfile: DriverProfileId = currentUser?.driverProfile ?? 'gerobak-gang';
 
   const nodes = useEcoStore((state) => state.nodes);
   const disruptions = useEcoStore((state) => state.disruptions);
@@ -195,9 +207,10 @@ export default function HomePage() {
   const setRoutes = useEcoStore((state) => state.setRoutes);
   const toggleDisruption = useEcoStore((state) => state.toggleDisruption);
   const [isDriverRouting, setIsDriverRouting] = useState(false);
-  const prevRoleRef = useRef<RoleId>('command');
+  const prevUserIdRef = useRef<string | null>(null);
   const carbonSummary = useEcoStore((state) => state.carbonSummary);
   const isCityScaleMode = useEcoStore((state) => state.isCityScaleMode);
+  const setCityScaleMode = useEcoStore((state) => state.setCityScaleMode);
   const toggleCityScaleMode = useEcoStore((state) => state.toggleCityScaleMode);
   const supabaseStatus = useEcoStore((state) => state.supabaseStatus);
   const hydrateFromSupabase = useEcoStore((state) => state.hydrateFromSupabase);
@@ -207,17 +220,32 @@ export default function HomePage() {
   const clearCompletedDetectionJobs = useEcoStore((state) => state.clearCompletedDetectionJobs);
 
   useEffect(() => {
+    try {
+      const savedId = window.localStorage.getItem(AUTH_STORAGE_KEY);
+      if (savedId) {
+        const found = findDummyAccountById(savedId);
+        if (found) setCurrentUser(found);
+      }
+    } catch {
+      // ignore localStorage access failures
+    } finally {
+      setAuthReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
     void hydrateFromSupabase();
-  }, [hydrateFromSupabase]);
+  }, [currentUser, hydrateFromSupabase]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (roleMenuRef.current && !roleMenuRef.current.contains(event.target as Node)) {
-        setIsRoleMenuOpen(false);
+      if (accountMenuRef.current && !accountMenuRef.current.contains(event.target as Node)) {
+        setIsAccountMenuOpen(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsRoleMenuOpen(false);
+      if (event.key === 'Escape') setIsAccountMenuOpen(false);
     };
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
@@ -245,8 +273,21 @@ export default function HomePage() {
     ).length;
 
     const collectionNodes = nodes.filter((n) => n.type === 'CENTRAL_BIN' || n.type === 'TPS');
+    const assignedDistricts = currentUser?.assignedDistricts;
+    const petugasCollectionNodes =
+      activeRole === 'petugas' && assignedDistricts && assignedDistricts.length > 0
+        ? collectionNodes.filter((n) => assignedDistricts.includes(n.district))
+        : collectionNodes;
+
     const redNodes = collectionNodes.filter((n) => n.fillPercentage >= 75);
     const redPayloadKg = redNodes.reduce((sum, n) => sum + n.currentLoadKg, 0);
+
+    const petugasRedNodes = petugasCollectionNodes.filter((n) => n.fillPercentage >= 75);
+    const petugasRedPayloadKg = petugasRedNodes.reduce((sum, n) => sum + n.currentLoadKg, 0);
+    const petugasNodeIds = new Set(petugasCollectionNodes.map((n) => n.id));
+    const petugasAvailableKg = marketplaceItems
+      .filter((item) => item.status === 'AVAILABLE' && petugasNodeIds.has(item.sourceNodeId))
+      .reduce((sum, item) => sum + item.weightKg, 0);
 
     // Driver upstream (NARROW_ALLEY -> nearest CENTRAL_BIN/TPS)
     const alleyDropoffPairs = alleys.map((alley) => {
@@ -281,11 +322,21 @@ export default function HomePage() {
     const claimedKg = marketplaceItems
       .filter((item) => item.status === 'TAKEN')
       .reduce((sum, item) => sum + item.weightKg, 0);
+    const buyerClaimedKg = currentUser?.buyerId
+      ? marketplaceItems
+          .filter((item) => item.status === 'TAKEN' && item.buyerId === currentUser.buyerId)
+          .reduce((sum, item) => sum + item.weightKg, 0)
+      : claimedKg;
+    const buyerAvoidedCo2Kg = buyerClaimedKg * WASTE_AVOIDANCE_FACTOR_KG_CO2E_PER_KG;
 
     return {
       totalAlleys: alleys.length,
       servedAlleys,
       collectionNodes,
+      petugasCollectionNodes,
+      petugasRedCount: petugasRedNodes.length,
+      petugasRedPayloadKg,
+      petugasAvailableKg,
       alleyDropoffPairs,
       eastCorridorStops,
       southCorridorStops,
@@ -293,8 +344,10 @@ export default function HomePage() {
       redPayloadKg,
       availableKg,
       claimedKg,
+      buyerClaimedKg,
+      buyerAvoidedCo2Kg,
     };
-  }, [nodes, marketplaceItems]);
+  }, [nodes, marketplaceItems, activeRole, currentUser]);
 
   const scaledCarbon = applyCityScale(carbonSummary, isCityScaleMode);
   const scaleFactor = isCityScaleMode ? CITY_SCALE_MULTIPLIER : 1;
@@ -303,10 +356,34 @@ export default function HomePage() {
       ? Math.max(0, (regularRoute.fuelConsumedLiter - ecoRoute.fuelConsumedLiter) * scaleFactor)
       : 0;
 
-  const handleSelectRole = (roleId: RoleId) => {
-    setActiveRole(roleId);
-    setIsRoleMenuOpen(false);
-  };
+  const handleLogin = useCallback(
+    (account: DemoAccount) => {
+      setCurrentUser(account);
+      setIsAccountMenuOpen(false);
+      setIsCameraOpen(false);
+      setCommandTab('routing');
+      if (account.role !== 'command' && account.role !== 'auditor') {
+        setCityScaleMode(false);
+      }
+      try {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, account.id);
+      } catch {
+        // ignore localStorage access failures
+      }
+    },
+    [setCityScaleMode]
+  );
+
+  const handleLogout = useCallback(() => {
+    setCurrentUser(null);
+    setIsAccountMenuOpen(false);
+    setIsCameraOpen(false);
+    try {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // ignore localStorage access failures
+    }
+  }, []);
 
   const calculateDriverRoute = useCallback(
     async (profile: DriverProfileId, overrideDisruptions?: RoadDisruption[]) => {
@@ -514,6 +591,12 @@ export default function HomePage() {
   }, [disruptions, nodes, setRoutes]);
 
   useEffect(() => {
+    if (!currentUser) {
+      prevUserIdRef.current = null;
+      setIsDriverRouting(false);
+      return;
+    }
+
     let isMounted = true;
     if (activeRole === 'driver') {
       void calculateDriverRoute(driverProfile).finally(() => {
@@ -525,19 +608,20 @@ export default function HomePage() {
       setIsDriverRouting(false);
       if (
         activeRole === 'command' &&
-        prevRoleRef.current === 'driver' &&
+        prevUserIdRef.current !== null &&
+        prevUserIdRef.current !== currentUser.id &&
         useEcoStore.getState().ecoRoute !== null
       ) {
         void calculateCitywideMasterRoutes();
       }
     }
-    prevRoleRef.current = activeRole;
+    prevUserIdRef.current = currentUser.id;
 
     return () => {
       isMounted = false;
       setIsDriverRouting(false);
     };
-  }, [activeRole, driverProfile, calculateDriverRoute, calculateCitywideMasterRoutes]);
+  }, [currentUser, activeRole, driverProfile, calculateDriverRoute, calculateCitywideMasterRoutes]);
 
   const handleToggleDriverDisruption = (preset: (typeof DISRUPTION_PRESETS)[number]) => {
     const existing = disruptions.find((d) => d.title === preset.title);
@@ -565,6 +649,29 @@ export default function HomePage() {
       !allowAddBin ? '[&_button[aria-pressed]]:hidden' : ''
     }`;
 
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f6f7f5] text-sm font-medium text-slate-600">
+        Memuat sesi pengguna EcoRoute SBY...
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <LoginPage onLogin={handleLogin} />;
+  }
+
+  const personalizedSubtitle =
+    activeRole === 'command'
+      ? `Operator: ${currentUser.name} · ${currentRole.headerSubtitle}`
+      : activeRole === 'petugas'
+        ? `${currentUser.name} · ${currentUser.unitLabel} · ${currentRole.headerSubtitle}`
+        : activeRole === 'driver'
+          ? `${currentUser.name} · ${currentUser.unitLabel}`
+          : activeRole === 'industri'
+            ? `${currentUser.name} · ${currentUser.unitLabel}`
+            : `${currentUser.name} · ${currentUser.unitLabel}`;
+
   return (
     <>
       <a href="#main-content" className="skip-link">
@@ -573,11 +680,11 @@ export default function HomePage() {
 
       <div className="flex min-h-screen flex-col bg-[#f6f7f5]">
         {/* ============================================================ */}
-        {/* ROLE-THEMED TOP HEADER WITH SUBTLE CORNER MENU (☰ / ✕)       */}
+        {/* ROLE-THEMED TOP HEADER WITH AUTHENTICATED USER & LOGOUT      */}
         {/* ============================================================ */}
         <header className={`${currentRole.headerBgStyle} text-white shadow-sm transition-colors duration-200`}>
           <div className="mx-auto max-w-[1440px] px-4 py-3 sm:px-6 lg:px-8 space-y-3">
-            {/* Row 1: Title + Role-specific badge + Subtle Corner Menu Button */}
+            {/* Row 1: Title + Role-specific badge + Authenticated User Menu */}
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/15">
@@ -587,8 +694,8 @@ export default function HomePage() {
                   <h1 className="text-base sm:text-lg font-bold tracking-tight leading-tight truncate">
                     {currentRole.headerTitle}
                   </h1>
-                  <p className="text-[11px] sm:text-xs text-white/80 truncate">
-                    {currentRole.headerSubtitle}
+                  <p className="text-[11px] sm:text-xs text-white/85 truncate">
+                    {personalizedSubtitle}
                   </p>
                 </div>
               </div>
@@ -616,93 +723,104 @@ export default function HomePage() {
                   </button>
                 )}
 
-                {/* Minimal Collapsible Corner Menu Button (☰ / ✕) */}
-                <div ref={roleMenuRef} className="relative">
+                {/* Logged-in Account Menu (Locked to authenticated role) */}
+                <div ref={accountMenuRef} className="relative flex items-center gap-1.5">
                   <button
                     type="button"
-                    aria-label="Menu Perspektif Pengguna"
-                    aria-expanded={isRoleMenuOpen}
+                    aria-label="Profil Akun Aktif"
+                    aria-expanded={isAccountMenuOpen}
                     aria-haspopup="dialog"
-                    onClick={() => setIsRoleMenuOpen((prev) => !prev)}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors"
+                    onClick={() => setIsAccountMenuOpen((prev) => !prev)}
+                    className="inline-flex h-9 items-center gap-2 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 text-xs font-semibold text-white transition-colors"
                   >
-                    {isRoleMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                    <User className="h-4 w-4 shrink-0" />
+                    <span className="hidden sm:inline max-w-[140px] truncate">
+                      {currentUser.name}
+                    </span>
                   </button>
 
-                  {isRoleMenuOpen && (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    aria-label="Keluar dari akun"
+                    title="Keluar / Ganti Akun"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 text-xs font-semibold text-white transition-colors"
+                  >
+                    <LogOut className="h-4 w-4 shrink-0" />
+                    <span className="hidden md:inline">Keluar</span>
+                  </button>
+
+                  {isAccountMenuOpen && (
                     <div
                       role="dialog"
-                      aria-label="Simulasi Perspektif Pengguna (PRD)"
-                      className="fixed left-4 right-4 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 rounded-xl border border-[#d6ddd8] bg-white p-2 text-slate-900 shadow-2xl z-[1200]"
+                      aria-label="Informasi Akun Login"
+                      className="fixed left-4 right-4 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 rounded-xl border border-[#d6ddd8] bg-white p-3 text-slate-900 shadow-2xl z-[1200]"
                     >
-                      <div className="flex items-center justify-between border-b border-slate-100 px-2.5 py-2">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Simulasi Perspektif Pengguna (PRD)
+                          Akun Login Aktif
                         </span>
                         <button
                           type="button"
-                          aria-label="Tutup menu perspektif"
-                          onClick={() => setIsRoleMenuOpen(false)}
+                          aria-label="Tutup menu akun"
+                          onClick={() => setIsAccountMenuOpen(false)}
                           className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                         >
                           <X className="h-4 w-4" />
                         </button>
                       </div>
 
-                      <div className="mt-1.5 space-y-1">
-                        {ROLES.map((role) => {
-                          const ItemIcon = role.icon;
-                          const isSelected = role.id === activeRole;
-                          return (
-                            <button
-                              key={role.id}
-                              type="button"
-                              onClick={() => handleSelectRole(role.id)}
-                              className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
-                                isSelected
-                                  ? 'bg-slate-100 text-slate-950 ring-1 ring-slate-200'
-                                  : 'hover:bg-slate-50 text-slate-700'
-                              }`}
-                            >
-                              <div
-                                className={`mt-0.5 rounded-md p-1.5 shrink-0 ${
-                                  isSelected ? role.accentBgClass : 'bg-slate-100 text-slate-600'
-                                }`}
-                              >
-                                <ItemIcon className="h-3.5 w-3.5" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-bold">{role.label}</span>
-                                  {isSelected && <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />}
-                                </div>
-                                <p className="text-[11px] text-slate-500 leading-snug mt-0.5">
-                                  {role.orgLabel}
-                                </p>
-                              </div>
-                            </button>
-                          );
-                        })}
+                      <div className="mt-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-slate-900 truncate">
+                            {currentUser.name}
+                          </span>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${currentRole.accentBgClass}`}>
+                            {currentRole.label}
+                          </span>
+                        </div>
+                        <p className="text-xs font-medium text-slate-700">
+                          {currentUser.unitLabel}
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-500 truncate">
+                          {currentUser.email}
+                        </p>
+                        <p className="pt-1 text-[10px] text-slate-500 leading-snug">
+                          Hak akses dan tampilan dikunci sesuai peran login Anda. Untuk berpindah peran/pengguna, silakan keluar terlebih dahulu.
+                        </p>
                       </div>
 
-                      <div className="mt-2 border-t border-slate-100 pt-2 px-1">
+                      {(activeRole === 'command' || activeRole === 'auditor') && (
+                        <div className="mt-2.5 border-t border-slate-100 pt-2.5">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={isCityScaleMode}
+                            onClick={toggleCityScaleMode}
+                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
+                              isCityScaleMode
+                                ? 'bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200'
+                                : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span>Proyeksi Skala Kota (189 TPS — 12,6×)</span>
+                            {isCityScaleMode ? (
+                              <ToggleRight className="h-4 w-4 text-emerald-700 shrink-0" />
+                            ) : (
+                              <ToggleLeft className="h-4 w-4 text-slate-400 shrink-0" />
+                            )}
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="mt-2.5 border-t border-slate-100 pt-2.5">
                         <button
                           type="button"
-                          role="switch"
-                          aria-checked={isCityScaleMode}
-                          onClick={toggleCityScaleMode}
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
-                            isCityScaleMode
-                              ? 'bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200'
-                              : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-                          }`}
+                          onClick={handleLogout}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-slate-800"
                         >
-                          <span>Proyeksi Skala Kota (189 TPS — 12,6×)</span>
-                          {isCityScaleMode ? (
-                            <ToggleRight className="h-4 w-4 text-emerald-700 shrink-0" />
-                          ) : (
-                            <ToggleLeft className="h-4 w-4 text-slate-400 shrink-0" />
-                          )}
+                          <LogOut className="h-3.5 w-3.5" />
+                          <span>Keluar / Ganti Akun</span>
                         </button>
                       </div>
                     </div>
@@ -775,12 +893,12 @@ export default function HomePage() {
                 <div className="rounded-lg bg-white/10 px-3 py-2 sm:px-4 sm:py-2.5 backdrop-blur-sm min-w-0">
                   <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-teal-100">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">Tong Status Merah (&ge;75%)</span>
+                    <span className="truncate">Tong Merah Wilayah Anda (&ge;75%)</span>
                   </div>
                   <p className="mt-0.5 text-sm sm:text-base font-bold truncate">
-                    {stats.redCount} titik{' '}
+                    {stats.petugasRedCount} titik{' '}
                     <span className="text-xs font-normal text-teal-100">
-                      ({Math.round(stats.redPayloadKg).toLocaleString('id-ID')} kg)
+                      ({Math.round(stats.petugasRedPayloadKg).toLocaleString('id-ID')} kg)
                     </span>
                   </p>
                 </div>
@@ -788,10 +906,10 @@ export default function HomePage() {
                 <div className="rounded-lg bg-white/15 ring-1 ring-white/25 px-3 py-2 sm:px-4 sm:py-2.5 backdrop-blur-sm min-w-0">
                   <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-teal-50">
                     <Recycle className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">Limbah Terpilah Siap Jual</span>
+                    <span className="truncate">Terpilah Siap Jual (Wilayah Anda)</span>
                   </div>
                   <p className="mt-0.5 text-sm sm:text-base font-bold truncate">
-                    {stats.availableKg.toLocaleString('id-ID', { maximumFractionDigits: 1 })}{' '}
+                    {stats.petugasAvailableKg.toLocaleString('id-ID', { maximumFractionDigits: 1 })}{' '}
                     <span className="text-xs font-normal text-teal-100">kg</span>
                   </p>
                 </div>
@@ -886,7 +1004,7 @@ export default function HomePage() {
                 <div className="rounded-lg bg-white/10 px-2 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-sm min-w-0">
                   <div className="flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-xs text-amber-100">
                     <ShoppingBag className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
-                    <span className="truncate">Stok Tersedia</span>
+                    <span className="truncate">Stok Bursa Tersedia</span>
                   </div>
                   <p className="mt-0.5 text-xs sm:text-base font-bold truncate">
                     {stats.availableKg.toLocaleString('id-ID', { maximumFractionDigits: 1 })}{' '}
@@ -897,10 +1015,10 @@ export default function HomePage() {
                 <div className="rounded-lg bg-white/10 px-2 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-sm min-w-0">
                   <div className="flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-xs text-amber-100">
                     <PackageCheck className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
-                    <span className="truncate">Berhasil Diklaim</span>
+                    <span className="truncate">Diklaim Akun Ini</span>
                   </div>
                   <p className="mt-0.5 text-xs sm:text-base font-bold truncate">
-                    {stats.claimedKg.toLocaleString('id-ID', { maximumFractionDigits: 1 })}{' '}
+                    {stats.buyerClaimedKg.toLocaleString('id-ID', { maximumFractionDigits: 1 })}{' '}
                     <span className="text-[10px] sm:text-xs font-normal text-amber-100">kg</span>
                   </p>
                 </div>
@@ -911,7 +1029,7 @@ export default function HomePage() {
                     <span className="truncate">Kredit ESG / Scope 3</span>
                   </div>
                   <p className="mt-0.5 text-xs sm:text-base font-bold truncate">
-                    {carbonSummary.wasteEmissionAvoidedKg.toLocaleString('id-ID', {
+                    {stats.buyerAvoidedCo2Kg.toLocaleString('id-ID', {
                       maximumFractionDigits: 1,
                     })}{' '}
                     <span className="text-[10px] sm:text-xs font-normal text-amber-100">kg CO₂e</span>
@@ -968,7 +1086,7 @@ export default function HomePage() {
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 {/* Left 7 cols: EcoMap with + Klik Peta: Tambah Central Tong enabled */}
                 <div className={`lg:col-span-7 ${mapWrapperClass(true)}`}>
-                  <EcoMap />
+                  <EcoMap allowAddBin />
                 </div>
 
                 {/* Right 5 cols: Scan Kamera Tong (AI) + 3 Tabs */}
@@ -1070,7 +1188,7 @@ export default function HomePage() {
                         </section>
                       </>
                     )}
-                    {commandTab === 'marketplace' && <MarketplacePanel />}
+                    {commandTab === 'marketplace' && <MarketplacePanel mode="command" />}
                     {commandTab === 'carbon' && <CarbonDashboard />}
                   </div>
                 </aside>
@@ -1088,13 +1206,13 @@ export default function HomePage() {
                 {/* Prominent Hero Scan Kamera Tong (AI) Card */}
                 <section className="rounded-xl border border-teal-200 bg-gradient-to-br from-[#0f766e] to-[#0e7490] p-5 text-white shadow-sm">
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                    <Sparkles className="h-3 w-3" /> Tugas Utama Petugas Lapangan
+                    <Sparkles className="h-3 w-3" /> Wilayah Tugas: {currentUser.unitLabel}
                   </span>
                   <h2 className="mt-2 text-lg font-bold">
                     Scan Kamera Tong (AI) &amp; Triage Otomatis
                   </h2>
                   <p className="mt-1 text-xs sm:text-sm text-teal-100 leading-relaxed">
-                    Ambil atau unggah foto isi tong untuk deteksi fraksi otomatis. Sampah terpilah langsung masuk ke Marketplace Sirkular; residu penuh ditandai untuk armada angkut.
+                    Halo <strong>{currentUser.name}</strong>, ambil atau unggah foto isi tong di {currentUser.unitLabel} untuk deteksi fraksi otomatis. Sampah terpilah langsung masuk ke Marketplace Sirkular; residu penuh ditandai untuk armada angkut.
                   </p>
                   <button
                     type="button"
@@ -1110,18 +1228,18 @@ export default function HomePage() {
                   </button>
                 </section>
 
-                {/* Live Bin Capacity Status List from nodes */}
+                {/* Live Bin Capacity Status List scoped to Petugas's assigned corridor */}
                 <section className="rounded-xl border border-[#d6ddd8] bg-white p-4 sm:p-5">
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <h2 className="text-sm font-bold text-slate-900">
-                      Status Kapasitas Tong &amp; TPS Lapangan
+                      Status Kapasitas Tong &amp; TPS ({currentUser.unitLabel})
                     </h2>
                     <span className="text-xs font-medium text-slate-500">
-                      {stats.collectionNodes.length} titik pantau
+                      {stats.petugasCollectionNodes.length} titik tugas
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
-                    {stats.collectionNodes.map((node) => {
+                    {stats.petugasCollectionNodes.map((node) => {
                       const badgeCls =
                         node.status === 'RED'
                           ? 'bg-red-100 text-red-800'
@@ -1167,9 +1285,9 @@ export default function HomePage() {
                   </div>
                 </section>
 
-                {/* Auto-listed Marketplace items */}
+                {/* Field Marketplace view: post sorted waste only (no buyer selector) */}
                 <section className="rounded-xl border border-[#d6ddd8] bg-white p-4 sm:p-5">
-                  <MarketplacePanel />
+                  <MarketplacePanel mode="field" />
                 </section>
               </div>
 
@@ -1177,10 +1295,10 @@ export default function HomePage() {
               <div className="lg:col-span-5">
                 <div className="rounded-xl border border-[#d6ddd8] bg-white p-3 space-y-2">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600 px-1">
-                    Peta Status Tong Koridor Keputih–Gebang
+                    Peta Status Tong {currentUser.unitLabel}
                   </h2>
                   <div className={mapWrapperClass(false)}>
-                    <EcoMap />
+                    <EcoMap allowAddBin={false} />
                   </div>
                 </div>
               </div>
@@ -1204,38 +1322,25 @@ export default function HomePage() {
                     </h2>
                   </div>
                   <div className={mapWrapperClass(false)}>
-                    <EcoMap />
+                    <EcoMap allowAddBin={false} />
                   </div>
                 </div>
               </div>
 
-              {/* Right 5 cols: Vehicle/Route Profile Selector + Manifest + RouteControlPanel */}
+              {/* Right 5 cols: Locked Fleet Profile Card + Manifest + RouteControlPanel */}
               <div className="lg:col-span-5 space-y-4">
-                {/* Vehicle / Route Profile Selector + Action Button */}
+                {/* Locked Vehicle / Driver Identity Card + Action Button */}
                 <section className="rounded-xl border border-blue-200 bg-white p-4 shadow-sm space-y-3">
                   <div>
-                    <label
-                      htmlFor="driver-profile-select"
-                      className="block text-xs font-bold text-[#1e3a8a] mb-1.5"
-                    >
-                      Profil Armada / Pengemudi Aktif
-                    </label>
-                    <select
-                      id="driver-profile-select"
-                      value={driverProfile}
-                      onChange={(e) => setDriverProfile(e.target.value as DriverProfileId)}
-                      className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#1e3a8a] focus:outline-none"
-                    >
-                      <option value="gerobak-gang">
-                        Gerobak Motor / Pick-up Gang Sempit — Kolektor Hulu (RW -&gt; Central Tong/TPS)
-                      </option>
-                      <option value="truk-timur">
-                        Truk Compactor DLH #01 — Koridor Timur (Keputih–Gebang–Sukolilo -&gt; TPA Benowo)
-                      </option>
-                      <option value="truk-selatan">
-                        Truk Compactor DLH / Vendor #02 — Koridor Selatan &amp; SIER (Rungkut–Manyar -&gt; TPA Benowo)
-                      </option>
-                    </select>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#1e3a8a]">
+                      Armada Bertugas (Sesuai Akun Login)
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-slate-900">
+                      {currentUser.unitLabel}
+                    </p>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Pengemudi: <strong>{currentUser.name}</strong> · {currentUser.orgLabel}
+                    </p>
                   </div>
 
                   <button
@@ -1498,24 +1603,24 @@ export default function HomePage() {
           {/* ---------------------------------------------------------- */}
           {activeRole === 'industri' && (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              {/* Left 7 cols: Buyer guidance banner + Full-width MarketplacePanel */}
+              {/* Left 7 cols: Buyer guidance banner + Locked MarketplacePanel */}
               <div className="lg:col-span-7 space-y-4">
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
                   <div className="flex items-start gap-2.5">
                     <MapPin className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
                     <div className="text-xs leading-relaxed">
                       <p className="font-bold">
-                        Panduan Pengadaan Bahan Baku Sirkular (B2B SIER &amp; UMKM)
+                        Portal Pengadaan Bahan Baku — {currentUser.unitLabel}
                       </p>
                       <p className="mt-0.5 text-amber-900/90">
-                        Pilih profil industri/UMKM Anda di bawah untuk melihat skor kecocokan AI dan jarak Haversine terdekat, lalu klik <strong>Take Limbah</strong> untuk mengunci stok pengambilan.
+                        Selamat datang, <strong>{currentUser.name}</strong>. Daftar limbah di bawah telah diurutkan otomatis sesuai preferensi bahan baku dan jarak Haversine terdekat ke fasilitas Anda. Klik <strong>Take Limbah</strong> untuk mengunci stok pengambilan.
                       </p>
                     </div>
                   </div>
                 </div>
 
                 <div className="rounded-xl border border-[#d6ddd8] bg-white p-4 sm:p-5">
-                  <MarketplacePanel />
+                  <MarketplacePanel mode="buyer" lockedBuyerId={currentUser.buyerId} />
                 </div>
               </div>
 
@@ -1526,7 +1631,7 @@ export default function HomePage() {
                     Peta Titik Penjemputan Bahan Baku
                   </h2>
                   <div className={mapWrapperClass(false)}>
-                    <EcoMap />
+                    <EcoMap allowAddBin={false} />
                   </div>
                 </div>
               </div>
@@ -1599,7 +1704,7 @@ export default function HomePage() {
                     </h2>
                   </div>
                   <div className={mapWrapperClass(false)}>
-                    <EcoMap />
+                    <EcoMap allowAddBin={false} />
                   </div>
                 </div>
               </div>
@@ -1629,9 +1734,12 @@ export default function HomePage() {
       <CameraScanModal
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
+        allowedDistricts={activeRole === 'petugas' ? currentUser.assignedDistricts : undefined}
       />
 
-      {!isCameraOpen && detectionJobs.length > 0 && (
+      {(activeRole === 'command' || activeRole === 'petugas') &&
+        !isCameraOpen &&
+        detectionJobs.length > 0 && (
         <aside
           aria-label="Status deteksi AI di background"
           className="fixed bottom-4 right-4 z-40 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-[#d6ddd8] bg-white shadow-xl"
