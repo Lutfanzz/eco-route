@@ -66,44 +66,65 @@ Untuk efisiensi prototipe 3 hari, seluruh fitur diakses dalam satu layar kerja t
 
 Seluruh anggota tim wajib menggunakan struktur folder, penamaan variabel, tipe data TypeScript, dan *state* global yang sama persis di bawah ini agar kode dari 3 orang langsung menyatu tanpa konflik.
 
-### 3.1. Struktur Folder & Kepemilikan File
+### 3.1. Struktur Folder Repository
 
 ```text
-ecoroute-sby/
+eco-route/
+├── .env.example
+├── .gitignore
+├── LICENSE
+├── next-env.d.ts
+├── next.config.ts
+├── package.json
+├── package-lock.json
+├── postcss.config.mjs
+├── tailwind.config.ts
+├── tsconfig.json
 ├── public/
-│   ├── manifest.json                 # [Orang 3] Konfigurasi PWA (ikon, nama, tema)
-│   └── samples/                      # [Orang 3] 4 foto sampel sampah untuk demo kamera AI
-│       ├── sample-mixed-full.jpg     # Sampah tercampur penuh -> memicu ANGKUT_TPA
-│       ├── sample-pet-clean.jpg      # Botol plastik PET bersih -> memicu LAYAK_MARKETPLACE
-│       ├── sample-cardboard.jpg      # Tumpukan kardus kering -> memicu LAYAK_MARKETPLACE
-│       └── sample-organic.jpg        # Sisa organik terpilah -> memicu LAYAK_MARKETPLACE
+│   ├── icon-192.png
+│   ├── icon-512.png
+│   ├── manifest.json
+│   └── samples/
+│       ├── .gitkeep
+│       ├── sample-cardboard.jpg
+│       ├── sample-mixed-full.jpg
+│       ├── sample-organic.jpg
+│       └── sample-pet-clean.jpg
+├── supabase/
+│   └── schema.sql
 ├── src/
-│   ├── types/
-│   │   └── ecoroute.ts               # [Shared] Kontrak tipe data utama
-│   ├── store/
-│   │   └── useEcoStore.ts            # [Shared] Zustand global state penghubung 3 modul
-│   ├── data/
-│   │   └── surabayaNodes.ts          # [Orang 3] Dataset koordinat asli Keputih–Rungkut–SIER
-│   ├── lib/
-│   │   ├── routing.ts                # [Orang 1] Logika OSRM API, eco-routing, & rerouting gangguan
-│   │   ├── geospatial.ts             # [Orang 2] Rumus jarak Haversine & skor rekomendasi marketplace
-│   │   └── carbonEngine.ts           # [Orang 3] Rumus perhitungan emisi truk & pengalihan sampah
 │   ├── app/
-│   │   ├── page.tsx                  # [Shared] Layout utama split-screen (Header + Map + Panel)
-│   │   └── api/
-│   │       └── detect-waste/
-│   │           └── route.ts          # [Orang 2] Endpoint Google Gemini Vision API
-│   └── components/
-│       ├── map/                      # [Orang 1] Komponen Peta Leaflet, Marker, & Garis Rute
-│       │   ├── EcoMap.tsx
-│       │   └── RouteControlPanel.tsx
-│       ├── camera/                   # [Orang 2] Modal Simulasi Camera Detection AI
-│       │   └── CameraScanModal.tsx
-│       ├── marketplace/              # [Orang 2] Daftar Marketplace & Rekomendasi Limbah
-│       │   └── MarketplacePanel.tsx
-│       └── carbon/                   # [Orang 3] Kartu KPI Karbon, Grafik, & Proyeksi Kota
-│           └── CarbonDashboard.tsx
-
+│   │   ├── api/
+│   │   │   └── detect-waste/
+│   │   │       └── route.ts
+│   │   ├── globals.css
+│   │   ├── layout.tsx
+│   │   ├── not-found.tsx
+│   │   └── page.tsx
+│   ├── components/
+│   │   ├── auth/
+│   │   │   └── LoginPage.tsx
+│   │   ├── camera/
+│   │   │   └── CameraScanModal.tsx
+│   │   ├── carbon/
+│   │   │   └── CarbonDashboard.tsx
+│   │   ├── map/
+│   │   │   ├── EcoMap.tsx
+│   │   │   └── RouteControlPanel.tsx
+│   │   └── marketplace/
+│   │       └── MarketplacePanel.tsx
+│   ├── data/
+│   │   ├── dummyAccounts.ts
+│   │   └── surabayaNodes.ts
+│   ├── lib/
+│   │   ├── carbonEngine.ts
+│   │   ├── geospatial.ts
+│   │   ├── routing.ts
+│   │   └── supabase.ts
+│   ├── store/
+│   │   └── useEcoStore.ts
+│   └── types/
+│       └── ecoroute.ts
 ```
 
 ### 3.2. Kontrak Tipe Data (`src/types/ecoroute.ts`)
