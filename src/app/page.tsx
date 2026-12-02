@@ -44,6 +44,7 @@ import {
   BASE_FUEL_CONSUMPTION_L_PER_KM,
   CITY_SCALE_MULTIPLIER,
   DIESEL_EMISSION_FACTOR_KG_CO2_PER_L,
+  calculateTruckFuelLiter,
   WASTE_AVOIDANCE_FACTOR_KG_CO2E_PER_KG,
 } from '@/lib/carbonEngine';
 import {
@@ -469,7 +470,7 @@ export default function HomePage() {
         const corridorNodesWithTpa = tpaDestination
           ? [...corridorStops, tpaDestination]
           : corridorStops;
-        const prioritized = optimizeTruckRoute(corridorNodesWithTpa);
+        const prioritized = optimizeTruckRoute(corridorNodesWithTpa, tpaDestination);
         const ecoStops = prioritized.length > 0 ? prioritized : corridorStops;
 
         const regularWaypoints: [number, number][] = corridorStops.map((n) => [n.lat, n.lng]);
@@ -519,6 +520,7 @@ export default function HomePage() {
           visitedNodeIds: corridorStops.map((n) => n.id),
           estimatedDurationMin: rawRegular.estimatedDurationMin + activeDelayMin,
           totalPayloadKg: regularPayloadKg,
+          fuelConsumedLiter: calculateTruckFuelLiter(rawRegular.totalDistanceKm, regularPayloadKg),
           carbonEmissionKg: Number(
             calculateTruckEmission(rawRegular.totalDistanceKm, regularPayloadKg).toFixed(2)
           ),
@@ -529,6 +531,7 @@ export default function HomePage() {
           mode: 'ECO_OPTIMIZED',
           visitedNodeIds: ecoStops.map((n) => n.id),
           totalPayloadKg: ecoPayloadKg,
+          fuelConsumedLiter: calculateTruckFuelLiter(rawEco.totalDistanceKm, ecoPayloadKg),
           carbonEmissionKg: Number(
             calculateTruckEmission(rawEco.totalDistanceKm, ecoPayloadKg).toFixed(2)
           ),
@@ -547,7 +550,7 @@ export default function HomePage() {
       (n) => n.type === 'CENTRAL_BIN' || n.type === 'TPS'
     );
     const tpaDestination = nodes.find((n) => n.type === 'TPA_BENOWO');
-    const orderedEcoStops = optimizeTruckRoute(nodes);
+    const orderedEcoStops = optimizeTruckRoute(nodes, tpaDestination);
     if (allCollectionNodes.length === 0 || orderedEcoStops.length === 0) return;
 
     const activeDisruptions = disruptions.filter((d) => d.isActive);
@@ -571,6 +574,7 @@ export default function HomePage() {
           visitedNodeIds: allCollectionNodes.map((n) => n.id),
           estimatedDurationMin: rawRegular.estimatedDurationMin + activeDelayMin,
           totalPayloadKg: regularPayloadKg,
+          fuelConsumedLiter: calculateTruckFuelLiter(rawRegular.totalDistanceKm, regularPayloadKg),
           carbonEmissionKg: Number(
             calculateTruckEmission(rawRegular.totalDistanceKm, regularPayloadKg).toFixed(2)
           ),
@@ -580,6 +584,7 @@ export default function HomePage() {
           mode: 'ECO_OPTIMIZED',
           visitedNodeIds: orderedEcoStops.map((n) => n.id),
           totalPayloadKg: ecoPayloadKg,
+          fuelConsumedLiter: calculateTruckFuelLiter(rawEco.totalDistanceKm, ecoPayloadKg),
           carbonEmissionKg: Number(
             calculateTruckEmission(rawEco.totalDistanceKm, ecoPayloadKg).toFixed(2)
           ),

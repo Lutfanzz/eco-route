@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import { calculateTruckFuelLiter } from '@/lib/carbonEngine';
 import {
+  buildFallbackRoute,
   buildDetourWaypoints,
   calculateTruckEmission,
   fetchOsrmRoute,
@@ -64,17 +66,26 @@ export default function RouteControlPanel() {
           regularWaypoints.push([tpaDestination.lat, tpaDestination.lng]);
         }
 
-        const orderedEcoStops = optimizeTruckRoute(nodes);
+        const orderedEcoStops = optimizeTruckRoute(nodes, tpaDestination);
         const ecoWaypoints = buildDetourWaypoints(
           orderedEcoStops,
           tpaDestination,
           nextDisruptions.filter((d) => d.isActive)
         );
 
-        const [rawRegular, rawEco] = await Promise.all([
-          fetchOsrmRoute(regularWaypoints),
-          fetchOsrmRoute(ecoWaypoints),
-        ]);
+        let rawRegular: RouteMetrics;
+        let rawEco: RouteMetrics;
+        try {
+          [rawRegular, rawEco] = await Promise.all([
+            fetchOsrmRoute(regularWaypoints),
+            fetchOsrmRoute(ecoWaypoints),
+          ]);
+        } catch {
+          // Keep the planner usable offline; OSRM geometry is preferred, but
+          // straight-line segments are a safe fallback for this prototype.
+          rawRegular = buildFallbackRoute(regularWaypoints);
+          rawEco = buildFallbackRoute(ecoWaypoints);
+        }
 
         const regularPayloadKg = allCollectionNodes.reduce((sum, n) => sum + n.currentLoadKg, 0);
         const ecoPayloadKg = orderedEcoStops.reduce((sum, n) => sum + n.currentLoadKg, 0);
@@ -89,7 +100,7 @@ export default function RouteControlPanel() {
           visitedNodeIds: allCollectionNodes.map((n) => n.id),
           estimatedDurationMin: rawRegular.estimatedDurationMin + activeDelayMin,
           totalPayloadKg: regularPayloadKg,
-          fuelConsumedLiter: rawRegular.totalDistanceKm * 0.35,
+          fuelConsumedLiter: calculateTruckFuelLiter(rawRegular.totalDistanceKm, regularPayloadKg),
           carbonEmissionKg: calculateTruckEmission(rawRegular.totalDistanceKm, regularPayloadKg),
         };
 
@@ -98,7 +109,7 @@ export default function RouteControlPanel() {
           mode: 'ECO_OPTIMIZED',
           visitedNodeIds: orderedEcoStops.map((n) => n.id),
           totalPayloadKg: ecoPayloadKg,
-          fuelConsumedLiter: rawEco.totalDistanceKm * 0.35,
+          fuelConsumedLiter: calculateTruckFuelLiter(rawEco.totalDistanceKm, ecoPayloadKg),
           carbonEmissionKg: calculateTruckEmission(rawEco.totalDistanceKm, ecoPayloadKg),
         };
 
