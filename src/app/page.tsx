@@ -1805,7 +1805,8 @@ export default function HomePage() {
                       <p className="truncate text-[11px] text-[#0f766e]">Menganalisis {job.imageLabel}...</p>
                     )}
                     {job.status === 'DONE' && job.result && (
-                      <p className="truncate text-[11px] text-slate-600">
+                      <p className={`truncate text-[11px] ${job.result.placementStatus === 'SALAH_TEMPAT' ? 'text-red-600' : 'text-slate-600'}`}>
+                        {job.result.placementStatus === 'SALAH_TEMPAT' ? '⚠️ Salah tempat · ' : ''}
                         {job.result.wasteCategory} ({job.result.fillPercentage}%) ·{' '}
                         <span className="font-semibold">
                           {job.result.decision === 'LAYAK_MARKETPLACE' ? 'Marketplace' : 'TPA'}

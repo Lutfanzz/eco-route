@@ -98,6 +98,25 @@ function StatusBadge({ decision }: { decision: DetectionResult['decision'] }) {
   );
 }
 
+function PlacementBadge({ status }: { status: DetectionResult['placementStatus'] }) {
+  const isCorrect = status === 'SESUAI_TEMPAT';
+  const isUnknown = status === 'TIDAK_YAKIN';
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+        isCorrect
+          ? 'bg-blue-100 text-blue-800'
+          : isUnknown
+            ? 'bg-slate-100 text-slate-700'
+            : 'bg-red-100 text-red-800'
+      }`}
+    >
+      {isCorrect ? <CheckCircle className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+      {isCorrect ? 'TEMPAT SESUAI' : isUnknown ? 'PERLU CEK LOKASI' : 'SALAH TEMPAT'}
+    </span>
+  );
+}
+
 // ─── Helper: fill indicator bar ───────────────────────────────────────────────
 
 function FillBar({ value }: { value: number }) {
@@ -189,7 +208,10 @@ function DetectionJobCard({
               {CATEGORY_LABELS[job.result.wasteCategory] ?? job.result.wasteCategory} ·{' '}
               {job.result.estimatedWeightKg.toLocaleString('id-ID')} kg
             </span>
-            <StatusBadge decision={job.result.decision} />
+            <div className="flex flex-wrap justify-end gap-1">
+              <StatusBadge decision={job.result.decision} />
+              <PlacementBadge status={job.result.placementStatus} />
+            </div>
           </div>
 
           <div>
@@ -204,6 +226,20 @@ function DetectionJobCard({
             {job.result.aiNote}
           </p>
 
+          {job.result.placementStatus !== 'SESUAI_TEMPAT' && (
+            <div
+              role="alert"
+              className={`flex items-start gap-1.5 rounded-lg border p-2 text-[11px] leading-relaxed ${
+                job.result.placementStatus === 'SALAH_TEMPAT'
+                  ? 'border-red-200 bg-red-50 text-red-800'
+                  : 'border-amber-200 bg-amber-50 text-amber-800'
+              }`}
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{job.result.placementMessage}</span>
+            </div>
+          )}
+
           {!job.applied ? (
             <button
               type="button"
@@ -212,13 +248,17 @@ function DetectionJobCard({
             >
               <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />
               {job.result.decision === 'LAYAK_MARKETPLACE'
+                && job.result.placementStatus === 'SESUAI_TEMPAT'
                 ? 'Terapkan & Daftarkan ke Marketplace'
-                : 'Terapkan ke Status Tong'}
+                : job.result.placementStatus === 'SALAH_TEMPAT'
+                  ? 'Tandai sebagai Salah Tempat'
+                  : 'Terapkan ke Status Tong'}
             </button>
           ) : (
             <div className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-50 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
               <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />
               {job.result.decision === 'LAYAK_MARKETPLACE'
+                && job.result.placementStatus === 'SESUAI_TEMPAT'
                 ? 'Sudah diterapkan ke Marketplace'
                 : 'Status tong sudah diperbarui'}
             </div>
@@ -497,6 +537,7 @@ export default function CameraScanModal({
         file: draft.file,
         sampleName: draft.sampleName,
         autoApply,
+        expectedWasteCategory: selectedNode.dominantWaste,
       });
     }
 

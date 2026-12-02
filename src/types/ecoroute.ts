@@ -77,6 +77,8 @@ export interface DetectionResult {
   decision: 'ANGKUT_TPA' | 'LAYAK_MARKETPLACE';
   confidenceScore: number;
   aiNote: string;
+  placementStatus: 'SESUAI_TEMPAT' | 'SALAH_TEMPAT' | 'TIDAK_YAKIN';
+  placementMessage: string;
 }
 
 export type DetectionJobStatus = 'PROCESSING' | 'DONE' | 'ERROR';

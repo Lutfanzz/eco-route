@@ -21,6 +21,7 @@ import type {
   RoadDisruption,
   RouteMetrics,
   WasteNode,
+  WasteCategory,
 } from '@/types/ecoroute';
 
 const initialCarbonSummary: CarbonSummary = {
@@ -46,6 +47,7 @@ export interface StartDetectionJobInput {
   file?: File | null;
   sampleName?: string | null;
   autoApply?: boolean;
+  expectedWasteCategory?: WasteCategory;
 }
 
 interface EcoState {
@@ -89,6 +91,9 @@ async function executeDetectionRequest(
     const formData = new FormData();
     formData.set('nodeName', input.nodeName);
     formData.set('capacityKg', String(input.capacityKg || 500));
+    if (input.expectedWasteCategory) {
+      formData.set('expectedWasteCategory', input.expectedWasteCategory);
+    }
 
     if (input.file) {
       formData.set('image', input.file);
@@ -108,7 +113,9 @@ async function executeDetectionRequest(
       throw new Error(data.error ?? `HTTP ${response.status}`);
     }
 
-    if (autoApply) {
+    const canAutoApply =
+      autoApply && data.placementStatus === 'SESUAI_TEMPAT';
+    if (canAutoApply) {
       get().applyCameraDetection(input.nodeId, data);
     }
 
@@ -133,7 +140,7 @@ async function executeDetectionRequest(
     set((state) => ({
       detectionJobs: state.detectionJobs.map((job) =>
         job.id === jobId
-          ? { ...job, status: 'DONE', result: data, error: undefined, applied: autoApply }
+          ? { ...job, status: 'DONE', result: data, error: undefined, applied: canAutoApply }
           : job
       ),
     }));
@@ -244,7 +251,8 @@ export const useEcoStore = create<EcoState>((set, get) => ({
     const source = get().nodes.find((item) => item.id === nodeId);
     if (!source) return;
 
-    const isMarketplaceReady = result.decision === 'LAYAK_MARKETPLACE';
+    const isMarketplaceReady =
+      result.decision === 'LAYAK_MARKETPLACE' && result.placementStatus === 'SESUAI_TEMPAT';
     const updatedNode: WasteNode = {
       ...source,
       currentLoadKg: isMarketplaceReady ? 0 : result.estimatedWeightKg,

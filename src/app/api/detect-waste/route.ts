@@ -79,6 +79,16 @@ const DETECTION_RESPONSE_SCHEMA: Schema = {
       description:
         'Concise Indonesian operational note (1-2 sentences) describing detected material condition and recommended action.',
     },
+    placementStatus: {
+      type: Type.STRING,
+      format: 'enum',
+      enum: ['SESUAI_TEMPAT', 'SALAH_TEMPAT', 'TIDAK_YAKIN'],
+      description: 'Apakah kategori sampah sesuai dengan kategori utama titik tong yang dipilih.',
+    },
+    placementMessage: {
+      type: Type.STRING,
+      description: 'Pemberitahuan singkat dalam Bahasa Indonesia jika sampah salah tempat atau perlu dicek.',
+    },
   },
   required: [
     'wasteCategory',
@@ -87,6 +97,8 @@ const DETECTION_RESPONSE_SCHEMA: Schema = {
     'decision',
     'confidenceScore',
     'aiNote',
+    'placementStatus',
+    'placementMessage',
   ],
   propertyOrdering: [
     'wasteCategory',
@@ -95,6 +107,8 @@ const DETECTION_RESPONSE_SCHEMA: Schema = {
     'decision',
     'confidenceScore',
     'aiNote',
+    'placementStatus',
+    'placementMessage',
   ],
 };
 
@@ -103,6 +117,7 @@ interface ParsedImagePayload {
   mimeType: string;
   nodeName?: string;
   capacityKg: number;
+  expectedWasteCategory?: WasteCategory;
 }
 
 class BadRequestError extends Error {}
@@ -113,6 +128,10 @@ function parsePositiveCapacity(raw: unknown): number {
     return numeric;
   }
   return DEFAULT_BIN_CAPACITY_KG;
+}
+
+function parseExpectedCategory(raw: unknown): WasteCategory | undefined {
+  return VALID_CATEGORIES.includes(raw as WasteCategory) ? (raw as WasteCategory) : undefined;
 }
 
 function parseDataUrlOrBase64(
@@ -175,6 +194,7 @@ async function extractImagePayload(request: Request): Promise<ParsedImagePayload
     const sampleField = formData.get('sampleName') ?? formData.get('samplePath');
     const nodeNameField = formData.get('nodeName');
     const capacityField = formData.get('capacityKg');
+    const expectedWasteCategory = parseExpectedCategory(formData.get('expectedWasteCategory'));
 
     const nodeName = typeof nodeNameField === 'string' && nodeNameField.trim() ? nodeNameField.trim() : undefined;
     const capacityKg = parsePositiveCapacity(capacityField);
@@ -193,12 +213,13 @@ async function extractImagePayload(request: Request): Promise<ParsedImagePayload
         mimeType: fileField.type || 'image/jpeg',
         nodeName,
         capacityKg,
+        expectedWasteCategory,
       };
     }
 
     if (typeof sampleField === 'string' && sampleField.trim()) {
       const sample = await loadSampleImage(sampleField);
-      return { ...sample, nodeName, capacityKg };
+      return { ...sample, nodeName, capacityKg, expectedWasteCategory };
     }
 
     throw new BadRequestError('Sertakan file gambar (`image`) atau nama foto sampel (`sampleName`).');
@@ -214,6 +235,7 @@ async function extractImagePayload(request: Request): Promise<ParsedImagePayload
 
     const nodeName = typeof body.nodeName === 'string' && body.nodeName.trim() ? body.nodeName.trim() : undefined;
     const capacityKg = parsePositiveCapacity(body.capacityKg);
+    const expectedWasteCategory = parseExpectedCategory(body.expectedWasteCategory);
 
     if (typeof body.imageBase64 === 'string' && body.imageBase64.trim()) {
       const parsed = parseDataUrlOrBase64(
@@ -223,7 +245,7 @@ async function extractImagePayload(request: Request): Promise<ParsedImagePayload
       if (Buffer.byteLength(parsed.base64Data, 'base64') > MAX_IMAGE_BYTES) {
         throw new BadRequestError('Ukuran gambar melebihi batas maksimum 10 MB.');
       }
-      return { ...parsed, nodeName, capacityKg };
+      return { ...parsed, nodeName, capacityKg, expectedWasteCategory };
     }
 
     const sampleInput =
@@ -235,7 +257,7 @@ async function extractImagePayload(request: Request): Promise<ParsedImagePayload
 
     if (sampleInput.trim()) {
       const sample = await loadSampleImage(sampleInput);
-      return { ...sample, nodeName, capacityKg };
+      return { ...sample, nodeName, capacityKg, expectedWasteCategory };
     }
 
     throw new BadRequestError('Sertakan `imageBase64` atau `sampleName` pada payload JSON.');
@@ -244,7 +266,11 @@ async function extractImagePayload(request: Request): Promise<ParsedImagePayload
   throw new BadRequestError('Gunakan Content-Type multipart/form-data atau application/json.');
 }
 
-function buildVisionPrompt(capacityKg: number, nodeName?: string): string {
+function buildVisionPrompt(
+  capacityKg: number,
+  nodeName?: string,
+  expectedWasteCategory?: WasteCategory,
+): string {
   const locationContext = nodeName
     ? `Titik pengumpulan target: "${nodeName}" (kapasitas tong ${capacityKg} kg).`
     : `Kapasitas tong standar: ${capacityKg} kg.`;
@@ -263,11 +289,19 @@ function buildVisionPrompt(capacityKg: number, nodeName?: string): string {
     '4. Tentukan `decision` sesuai aturan Smart Triage:',
     '   - `LAYAK_MARKETPLACE`: jika sampah terpilah (`PLASTIC_PET`, `CARDBOARD`, atau `ORGANIC`) dengan `fillPercentage >= 50`.',
     '   - `ANGKUT_TPA`: jika `MIXED_RESIDUAL` atau `fillPercentage < 50`.',
-    '5. Isi `confidenceScore` antara 0.0 sampai 1.0 dan `aiNote` dalam Bahasa Indonesia singkat (1-2 kalimat) mengenai kondisi material & tindak lanjut.',
+    expectedWasteCategory
+      ? `6. Kategori utama titik ini adalah \`${expectedWasteCategory}\`. Bandingkan hasil deteksi dengan kategori tersebut: sama = \`SESUAI_TEMPAT\`, berbeda = \`SALAH_TEMPAT\`. Jika foto tidak cukup jelas, gunakan \`TIDAK_YAKIN\`. Isi \`placementMessage\` dengan peringatan operasional yang jelas.`
+      : '6. Jika kategori utama titik tidak tersedia, gunakan `TIDAK_YAKIN` untuk `placementStatus` dan jelaskan bahwa lokasi perlu diverifikasi.',
+    '7. Isi `confidenceScore` antara 0.0 sampai 1.0 dan `aiNote` dalam Bahasa Indonesia singkat (1-2 kalimat) mengenai kondisi material & tindak lanjut.',
   ].join('\n');
 }
 
-function normalizeDetectionResult(raw: Partial<DetectionResult>, capacityKg: number): DetectionResult {
+function normalizeDetectionResult(
+  raw: Partial<DetectionResult>,
+  capacityKg: number,
+  expectedWasteCategory?: WasteCategory,
+  nodeName?: string,
+): DetectionResult {
   const wasteCategory: WasteCategory = VALID_CATEGORIES.includes(raw.wasteCategory as WasteCategory)
     ? (raw.wasteCategory as WasteCategory)
     : 'MIXED_RESIDUAL';
@@ -296,6 +330,18 @@ function normalizeDetectionResult(raw: Partial<DetectionResult>, capacityKg: num
   const decision: DetectionResult['decision'] =
     wasteCategory !== 'MIXED_RESIDUAL' && fillPercentage >= 50 ? 'LAYAK_MARKETPLACE' : 'ANGKUT_TPA';
 
+  const placementStatus: DetectionResult['placementStatus'] = expectedWasteCategory
+    ? wasteCategory === expectedWasteCategory
+      ? 'SESUAI_TEMPAT'
+      : 'SALAH_TEMPAT'
+    : 'TIDAK_YAKIN';
+  const placementMessage =
+    placementStatus === 'SESUAI_TEMPAT'
+      ? `Kategori sampah sesuai dengan kategori utama ${nodeName ? `di ${nodeName}` : 'titik ini'}.`
+      : placementStatus === 'SALAH_TEMPAT'
+        ? `Peringatan: terdeteksi ${wasteCategory}, sedangkan ${nodeName ? `titik ${nodeName}` : 'tong ini'} ditujukan untuk ${expectedWasteCategory}. Pindahkan sampah ke tempat yang sesuai.`
+        : 'Kategori utama titik belum tersedia. Periksa kembali lokasi pembuangan sebelum menerapkan hasil.';
+
   const aiNote =
     typeof raw.aiNote === 'string' && raw.aiNote.trim()
       ? raw.aiNote.trim()
@@ -310,6 +356,8 @@ function normalizeDetectionResult(raw: Partial<DetectionResult>, capacityKg: num
     decision,
     confidenceScore,
     aiNote,
+    placementStatus,
+    placementMessage,
   };
 }
 
@@ -350,7 +398,7 @@ export async function POST(request: Request) {
             {
               role: 'user',
               parts: [
-                { text: buildVisionPrompt(payload.capacityKg, payload.nodeName) },
+                { text: buildVisionPrompt(payload.capacityKg, payload.nodeName, payload.expectedWasteCategory) },
                 {
                   inlineData: {
                     mimeType: payload.mimeType,
@@ -375,7 +423,12 @@ export async function POST(request: Request) {
         }
 
         const parsed = JSON.parse(responseText) as Partial<DetectionResult>;
-        const result = normalizeDetectionResult(parsed, payload.capacityKg);
+        const result = normalizeDetectionResult(
+          parsed,
+          payload.capacityKg,
+          payload.expectedWasteCategory,
+          payload.nodeName,
+        );
 
         return NextResponse.json(result, { status: 200 });
       } catch (err) {
