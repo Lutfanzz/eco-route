@@ -222,6 +222,11 @@ function DetectionJobCard({
             <FillBar value={job.result.fillPercentage} />
           </div>
 
+          <div className="flex items-center justify-between rounded-lg border border-orange-100 bg-orange-50 px-2.5 py-2 text-[11px]">
+            <span className="font-medium text-orange-900">Kontaminasi terdeteksi</span>
+            <span className="font-bold text-orange-800">{job.result.contaminationPercentage}%</span>
+          </div>
+
           <p className="rounded-lg border border-slate-200 bg-white p-2 text-[11px] text-slate-700 leading-relaxed">
             {job.result.aiNote}
           </p>

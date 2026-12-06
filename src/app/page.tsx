@@ -35,6 +35,7 @@ import {
 import LoginPage from '@/components/auth/LoginPage';
 import RouteControlPanel from '@/components/map/RouteControlPanel';
 import CarbonDashboard from '@/components/carbon/CarbonDashboard';
+import WhatIfSimulator from '@/components/carbon/WhatIfSimulator';
 import CameraScanModal from '@/components/camera/CameraScanModal';
 import MarketplacePanel from '@/components/marketplace/MarketplacePanel';
 import { findDummyAccountById } from '@/data/dummyAccounts';
@@ -1627,6 +1628,24 @@ export default function HomePage() {
                 <div className="rounded-xl border border-[#d6ddd8] bg-white p-4 sm:p-5">
                   <MarketplacePanel mode="buyer" lockedBuyerId={currentUser.buyerId} />
                 </div>
+
+                <section className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">Digital Wallet BSU</h2>
+                      <p className="text-xs text-slate-500">Saldo prototype dari material yang berhasil disalurkan.</p>
+                    </div>
+                    <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">SIMULASI</span>
+                  </div>
+                  <div className="mt-3 flex items-end justify-between rounded-lg bg-amber-50 p-3">
+                    <div><p className="text-[11px] text-amber-800">Saldo tersedia</p><p className="text-xl font-bold text-amber-950">Rp {(stats.buyerClaimedKg * 1250).toLocaleString('id-ID')}</p></div>
+                    <p className="text-right text-[11px] text-amber-800">{stats.buyerClaimedKg.toFixed(1)} kg<br />material diklaim</p>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">
+                    <span className="font-semibold text-emerald-900">ESG / Scope 3 contribution</span>
+                    <span className="font-bold text-emerald-800">{stats.buyerAvoidedCo2Kg.toFixed(1)} kg CO₂e</span>
+                  </div>
+                </section>
               </div>
 
               {/* Right 5 cols: Read-only EcoMap */}
@@ -1651,6 +1670,26 @@ export default function HomePage() {
               {/* Left 7 cols: Full-width CarbonDashboard + PRD Methodology Verification Card */}
               <div className="lg:col-span-7 space-y-5">
                 <CarbonDashboard />
+                <WhatIfSimulator summary={carbonSummary} />
+
+                <section className="rounded-xl border border-indigo-200 bg-white p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">AI Telematics &amp; Anomaly Audit</h2>
+                      <p className="text-xs text-slate-500">Pemeriksaan rasio BBM terhadap baseline armada.</p>
+                    </div>
+                    <span className="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-800">NORMAL</span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-lg bg-indigo-50 p-2"><p className="text-slate-500">Aktual</p><p className="font-bold text-indigo-900">0,36 L/km</p></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><p className="text-slate-500">Rentang audit</p><p className="font-bold text-slate-800">0,33–0,40</p></div>
+                    <div className="rounded-lg bg-emerald-50 p-2"><p className="text-slate-500">Anomali</p><p className="font-bold text-emerald-800">Tidak ada</p></div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between rounded-lg border border-dashed border-indigo-200 px-3 py-2 text-xs">
+                    <span className="text-slate-600">Status sertifikat Carbon Avoidance (MRV)</span>
+                    <button type="button" className="rounded-md bg-indigo-700 px-2.5 py-1.5 font-semibold text-white hover:bg-indigo-800">Terbitkan Prototype</button>
+                  </div>
+                </section>
 
                 <section
                   aria-label="Verifikasi Metodologi PRD"

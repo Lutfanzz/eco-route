@@ -56,6 +56,12 @@ const DETECTION_RESPONSE_SCHEMA: Schema = {
       maximum: 100,
       description: 'Estimated bin or collection batch fullness percentage from 0 to 100.',
     },
+    contaminationPercentage: {
+      type: Type.NUMBER,
+      minimum: 0,
+      maximum: 100,
+      description: 'Estimated percentage of material contamination or unwanted mixed waste from 0 to 100.',
+    },
     estimatedWeightKg: {
       type: Type.NUMBER,
       minimum: 0,
@@ -93,6 +99,7 @@ const DETECTION_RESPONSE_SCHEMA: Schema = {
   required: [
     'wasteCategory',
     'fillPercentage',
+    'contaminationPercentage',
     'estimatedWeightKg',
     'decision',
     'confidenceScore',
@@ -103,6 +110,7 @@ const DETECTION_RESPONSE_SCHEMA: Schema = {
   propertyOrdering: [
     'wasteCategory',
     'fillPercentage',
+    'contaminationPercentage',
     'estimatedWeightKg',
     'decision',
     'confidenceScore',
@@ -285,8 +293,9 @@ function buildVisionPrompt(
     '   - `ORGANIC`: sisa sayur, buah, daun, atau bahan kompos organik terpilah.',
     '   - `MIXED_RESIDUAL`: sampah tercampur/residu kotor yang tidak terpilah.',
     '2. Perkirakan `fillPercentage` (bilangan bulat 0-100) berdasarkan seberapa penuh wadah/tumpukan sampah pada foto.',
-    '3. Perkirakan `estimatedWeightKg` secara proporsional terhadap kapasitas tong (`fillPercentage / 100 * capacityKg`) serta jenis materialnya.',
-    '4. Tentukan `decision` sesuai aturan Smart Triage:',
+    '3. Perkirakan `contaminationPercentage` (0-100) dari material yang salah campur/kotor. Sampah tercampur biasanya >50%, material terpilah bersih biasanya <10%.',
+    '4. Perkirakan `estimatedWeightKg` secara proporsional terhadap kapasitas tong (`fillPercentage / 100 * capacityKg`) serta jenis materialnya.',
+    '5. Tentukan `decision` sesuai aturan Smart Triage:',
     '   - `LAYAK_MARKETPLACE`: jika sampah terpilah (`PLASTIC_PET`, `CARDBOARD`, atau `ORGANIC`) dengan `fillPercentage >= 50`.',
     '   - `ANGKUT_TPA`: jika `MIXED_RESIDUAL` atau `fillPercentage < 50`.',
     expectedWasteCategory
@@ -308,6 +317,12 @@ function normalizeDetectionResult(
 
   const rawFill = typeof raw.fillPercentage === 'number' ? raw.fillPercentage : Number(raw.fillPercentage ?? 0);
   const fillPercentage = Number.isFinite(rawFill) ? Math.min(100, Math.max(0, Math.round(rawFill))) : 0;
+  const rawContamination = typeof raw.contaminationPercentage === 'number'
+    ? raw.contaminationPercentage
+    : Number(raw.contaminationPercentage ?? (wasteCategory === 'MIXED_RESIDUAL' ? 75 : 5));
+  const contaminationPercentage = Number.isFinite(rawContamination)
+    ? Number(Math.min(100, Math.max(0, rawContamination)).toFixed(1))
+    : wasteCategory === 'MIXED_RESIDUAL' ? 75 : 5;
 
   const fallbackWeight = Number(((fillPercentage / 100) * capacityKg).toFixed(1));
   const rawWeight =
@@ -352,6 +367,7 @@ function normalizeDetectionResult(
   return {
     wasteCategory,
     fillPercentage,
+    contaminationPercentage,
     estimatedWeightKg,
     decision,
     confidenceScore,

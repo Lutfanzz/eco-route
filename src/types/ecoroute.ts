@@ -73,6 +73,7 @@ export interface MarketplaceItem {
 export interface DetectionResult {
   wasteCategory: WasteCategory;
   fillPercentage: number;
+  contaminationPercentage: number;
   estimatedWeightKg: number;
   decision: 'ANGKUT_TPA' | 'LAYAK_MARKETPLACE';
   confidenceScore: number;
